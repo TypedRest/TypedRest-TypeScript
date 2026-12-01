@@ -53,6 +53,35 @@ test('readCache', async () => {
     expect(result2).not.toBe(result1); // Should cache response, not deserialized object
 });
 
+test('readNotModifiedKeepsLinks', async () => {
+    fetchMock.mockOnceIf(
+        req => req.method === HttpMethod.Get && req.url === 'http://localhost/endpoint',
+        '{"id":5,"name":"test"}',
+        {
+            headers: {
+                [HttpHeader.ContentType]: 'application/json',
+                [HttpHeader.ETag]: '"123abc"',
+                [HttpHeader.Link]: '<a>; rel=target1'
+            }
+        }
+    );
+    await endpoint.read();
+
+    fetchMock.mockOnceIf(
+        req => req.method === HttpMethod.Put && req.url === 'http://localhost/endpoint',
+        async () => ({ status: HttpStatusCode.NoContent, headers: { [HttpHeader.ETag]: '"456def"' } })
+    );
+    await endpoint.set(new MockEntity(5, 'test'));
+
+    fetchMock.mockOnceIf(
+        req => req.method === HttpMethod.Get && req.url === 'http://localhost/endpoint',
+        async () => ({ status: HttpStatusCode.NotModified })
+    );
+    await endpoint.read();
+
+    expect(endpoint.link('target1')).toEqual(new URL('http://localhost/a'));
+});
+
 test('setCacheETag', async () => {
     fetchMock.mockOnceIf(
         req => req.method === HttpMethod.Put && req.url === 'http://localhost/endpoint',

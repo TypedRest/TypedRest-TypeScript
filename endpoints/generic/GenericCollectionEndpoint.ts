@@ -156,6 +156,14 @@ export class GenericCollectionEndpoint<TEntity, TElementEndpoint extends Element
     }
 
     /**
+     * @inheritDoc
+     */
+    protected async handleLinks(response: Response, method: HttpMethod) {
+        // Links in the response describe the new element, not the collection
+        if (method !== HttpMethod.Post) await super.handleLinks(response, method);
+    }
+
+    /**
      * Shows whether the server has indicated that {@link createAll} is currently allowed.
      * Uses cached data from last response.
      * @returns `true` if the method is allowed, `false` if the method is not allowed, `undefined` if no request has been sent yet or the server did not specify allowed methods.

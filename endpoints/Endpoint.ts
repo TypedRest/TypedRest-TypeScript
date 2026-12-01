@@ -108,19 +108,34 @@ export class Endpoint {
      */
     protected async send(method: HttpMethod, signal?: AbortSignal, headers?: RequestInit["headers"], body?: RequestInit["body"]): Promise<Response> {
         const response = await this.httpClient.send(this.uri, method, signal, headers, body);
-        await this.handle(response);
+        await this.handle(response, method);
         return response;
     }
 
     /**
      * Handles various cross-cutting concerns regarding a response message such as discovering links and handling errors.
      * @param response The response to process.
+     * @param method The HTTP method of the request that produced the response.
      * @throws {@link errors!HttpError}
      */
-    protected async handle(response: Response) {
-        this.links = await this.linkExtractor.getLinks(response);
+    protected async handle(response: Response, method: HttpMethod) {
+        await this.handleLinks(response, method);
         this.handleCapabilities(response);
         await this.errorHandler.handle(response);
+    }
+
+    /**
+     * Updates the links cached by this endpoint based on a response.
+     * @param response The response to extract links from.
+     * @param method The HTTP method of the request that produced the response.
+     */
+    protected async handleLinks(response: Response, method: HttpMethod) {
+        if (response.status === HttpStatusCode.NotModified) return;
+
+        const links = await this.linkExtractor.getLinks(response);
+        const isEmptyRead = method === HttpMethod.Get
+            && (response.status === HttpStatusCode.OK || response.status === HttpStatusCode.NoContent);
+        if (links.length > 0 || isEmptyRead) this.links = links;
     }
 
     // NOTE: Always replace entire array rather than modifying it to avoid async issues.

@@ -132,6 +132,36 @@ test('create', async () => {
     expect(element.uri).toEqual(new URL('http://localhost/endpoint/5'));
 });
 
+test('createKeepsLinks', async () => {
+    fetchMock.mockOnceIf(
+        req => req.method === HttpMethod.Get && req.url === 'http://localhost/endpoint',
+        '[]',
+        {
+            headers: {
+                [HttpHeader.ContentType]: 'application/json',
+                [HttpHeader.Link]: '<next-page>; rel=next'
+            }
+        }
+    );
+    await endpoint.readAll();
+
+    fetchMock.mockOnceIf(
+        req => req.method === HttpMethod.Post && req.url === 'http://localhost/endpoint',
+        '{"id":5,"name":"test"}',
+        {
+            headers: {
+                [HttpHeader.ContentType]: 'application/json',
+                [HttpHeader.Location]: '/endpoint/5',
+                [HttpHeader.Link]: '</endpoint/5/details>; rel=details'
+            }
+        }
+    );
+    await endpoint.create(new MockEntity(0, 'test'));
+
+    expect(endpoint.link('next')).toEqual(new URL('http://localhost/next-page'));
+    expect(() => endpoint.link('details')).toThrow();
+});
+
 test('createLocation', async () => {
     fetchMock.mockOnceIf(
         req => req.method === HttpMethod.Post && req.url === 'http://localhost/endpoint',

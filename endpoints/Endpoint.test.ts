@@ -5,6 +5,7 @@ import { ConflictError } from '../errors';
 
 class CustomEndpoint extends Endpoint {
     async get() { await this.send(HttpMethod.Get); }
+    async options() { await this.send(HttpMethod.Options); }
 
     isMethodAllowedPublic(method: HttpMethod) { return this.isMethodAllowed(method); }
 }
@@ -113,6 +114,26 @@ test('getLinksEscaping', async () => {
         { uri: new URL('http://localhost/target1'), title: 'Title,= 1' },
         { uri: new URL('http://localhost/target2') }
     ]);
+});
+
+test('linkKeptWhenOtherMethodReturnsNoLinks', async () => {
+    fetchMock.mockOnceIf('http://localhost/endpoint', '{}', { headers: { [HttpHeader.Link]: '<a>; rel=target1' } });
+    await endpoint.get();
+
+    fetchMock.mockOnceIf('http://localhost/endpoint', '{}', { headers: { [HttpHeader.Allow]: HttpMethod.Get } });
+    await endpoint.options();
+
+    expect(endpoint.link('target1')).toEqual(new URL('http://localhost/a'));
+});
+
+test('linkClearedWhenGetReturnsNoLinks', async () => {
+    fetchMock.mockOnceIf('http://localhost/endpoint', '{}', { headers: { [HttpHeader.Link]: '<a>; rel=target1' } });
+    await endpoint.get();
+
+    fetchMock.mockOnceIf('http://localhost/endpoint', '{}');
+    await endpoint.get();
+
+    expect(() => endpoint.link('target1')).toThrow();
 });
 
 test('setDefaultLink', () => {

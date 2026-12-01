@@ -2,7 +2,7 @@ import { ElementEndpoint } from "../generic/ElementEndpoint";
 import { GenericCollectionEndpoint } from "../generic/GenericCollectionEndpoint";
 import { PartialResponse } from "../generic/PartialResponse";
 import { delay } from "./Delay";
-import { retryAfter } from "../../http";
+import { HttpMethod, retryAfter } from "../../http";
 import { RangeNotSatisfiableError } from "../../errors";
 
 /**
@@ -21,8 +21,8 @@ export class GenericStreamingCollectionEndpoint<TEntity, TElementEndpoint extend
     /**
      * @inheritDoc
      */
-    protected async handle(response: Response) {
-        await super.handle(response);
+    protected async handle(response: Response, method: HttpMethod) {
+        await super.handle(response, method);
         this.pollingInterval = retryAfter(response) ?? this.pollingInterval;
     }
 

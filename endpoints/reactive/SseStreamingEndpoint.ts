@@ -85,7 +85,7 @@ export class SseStreamingEndpoint<TEntity> extends Endpoint {
             const response = await this.httpClient.send(this.uri, HttpMethod.Get, controller.signal, headers);
             if (response.status === HttpStatusCode.NoContent) return false;
             if (this.autoReconnect && response.status >= 500) return true;
-            await this.handle(response);
+            await this.handle(response, HttpMethod.Get);
 
             const reader = new SseReader(response);
             try {
