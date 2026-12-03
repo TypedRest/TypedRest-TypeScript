@@ -17,7 +17,7 @@ export class SseStreamingEndpoint<TEntity> extends Endpoint {
      * @param relativeUri The URI of this endpoint relative to the `referrer`'s. Add a `./` prefix here to imply a trailing slash in the `referrer`'s URI.
      * @param eventType If set, only events with this `event:` type are provided; others are ignored. Leave unspecified to provide all events.
      */
-    constructor(referrer: Endpoint, relativeUri: URL | string, private readonly eventType?: string) {
+    constructor(referrer: Endpoint, relativeUri: URL | string, public readonly eventType?: string) {
         super(referrer, relativeUri);
     }
 

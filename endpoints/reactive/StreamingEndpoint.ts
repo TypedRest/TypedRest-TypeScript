@@ -12,7 +12,7 @@ export class StreamingEndpoint<TEntity> extends Endpoint {
      * @param relativeUri The URI of this endpoint relative to the `referrer`'s. Add a `./` prefix here to imply a trailing slash in the `referrer`'s URI.
      * @param separator The character sequence used to detect that a new element starts in the HTTP stream.
      */
-    constructor(referrer: Endpoint, relativeUri: URL | string, private readonly separator: string = "\n") {
+    constructor(referrer: Endpoint, relativeUri: URL | string, public readonly separator: string = "\n") {
         super(referrer, relativeUri);
     }
 
