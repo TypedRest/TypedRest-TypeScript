@@ -22,6 +22,8 @@ jobs:
       - uses: gittools/actions/gitversion/execute@v3.2.1
         id: gitversion
       - run: npm version --no-git-tag-version ${{steps.gitversion.outputs.nuGetVersion}}${{github.ref_type != 'tag' && format('-{0}', steps.gitversion.outputs.shortSha) || ''}}
+      - run: npm version --no-git-tag-version --no-workspaces-update ${{steps.gitversion.outputs.nuGetVersion}}${{github.ref_type != 'tag' && format('-{0}', steps.gitversion.outputs.shortSha) || ''}}
+        working-directory: query
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -32,6 +34,15 @@ jobs:
       - run: npm run build
       - run: npm run test
       - run: npm run docs
+      - name: Build TanStack Query package
+        working-directory: query
+        run: |
+          npm run build
+          npm run typecheck
+          npm run test
+      - name: Require matching TypedRest version
+        working-directory: query
+        run: npm pkg set "peerDependencies.typedrest=^$(node -p "require('./package.json').version")"
 
       # Release
       - name: Get tag message
@@ -49,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           body: |
-            **[NPM package](https://www.npmjs.com/package/typedrest/v/${{steps.gitversion.outputs.nuGetVersion}})**
+            **[NPM package](https://www.npmjs.com/package/typedrest/v/${{steps.gitversion.outputs.nuGetVersion}})** | **[TanStack Query package](https://www.npmjs.com/package/typedrest-tanstack-query/v/${{steps.gitversion.outputs.nuGetVersion}})**
             ## Changes
             ${{steps.tag_message.outputs.message}}
 
@@ -70,7 +81,10 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: Publish packages (npmjs.com)
         if: github.ref_type == 'tag'
-        run: npm publish --access public
+        run: |
+          npm publish --access public
+          cd query
+          npm publish --access public
 
       # Publish
       - name: Connect to registry (GitHub)
@@ -83,6 +97,10 @@ jobs:
         if: github.event_name == 'push' && !startsWith(github.ref_name, 'renovate/')
         run: |
           sed -i 's|"typedrest"|"@typedrest/typedrest"|g' package.json
+          npm publish --tag beta
+          cd query
+          sed -i 's|"typedrest-tanstack-query"|"@typedrest/typedrest-tanstack-query"|g' package.json
+          npm pkg set "peerDependencies.typedrest=npm:@typedrest/typedrest@^$(node -p "require('./package.json').version")"
           npm publish --tag beta
         env:
           NODE_AUTH_TOKEN: ${{github.token}}
