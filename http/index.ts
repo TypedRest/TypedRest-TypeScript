@@ -4,6 +4,8 @@ export * from "./HttpHeader";
 export * from "./HttpClient";
 export * from "./FetchHttpClient";
 export * from "./DelegatingHttpClient";
+export * from "./RequestContext";
+export * from "./RequestContextHttpClient";
 export * from "./ResponseCache";
 export * from "./HttpContentRange";
 export * from "./RetryAfter";

@@ -57,6 +57,10 @@
       "types": "./links/index.d.ts",
       "default": "./links/index.js"
     },
+    "./node": {
+      "types": "./node/index.d.ts",
+      "default": "./node/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -70,6 +74,8 @@
     "http/**/*.d.ts",
     "links/**/*.js",
     "links/**/*.d.ts",
+    "node/**/*.js",
+    "node/**/*.d.ts",
     "serializers/**/*.js",
     "serializers/**/*.d.ts",
     "!**/_doc.*",
