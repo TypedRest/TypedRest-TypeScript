@@ -14,7 +14,7 @@ export class PollingEndpoint<TEntity> extends ElementEndpoint<TEntity> {
      * @param relativeUri The URI of this endpoint relative to the `referrer`'s. Add a `./` prefix here to imply a trailing slash in the `referrer`'s URI.
      * @param endCondition A check to determine whether the entity has reached its final state and no further polling is required.
      */
-    constructor(referrer: Endpoint, relativeUri: URL | string, private readonly endCondition?: (entity: TEntity) => boolean) {
+    constructor(referrer: Endpoint, relativeUri: URL | string, public readonly endCondition?: (entity: TEntity) => boolean) {
         super(referrer, relativeUri);
     }
 
