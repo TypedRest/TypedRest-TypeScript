@@ -1,15 +1,16 @@
-mode: ContinuousDeployment
+calculation:
+  mode: ContinuousDeployment
+  branches:
+    # Mainline branches
+    develop:
+      increment: Patch
+      label: alpha
+    main:
+      label: beta
+      mode: ContinuousDelivery
 
-branches:
-  # Mainline branches
-  develop:
-    tag: alpha
-    increment: patch
-  master: 
-    tag: beta
-
-  # Stabilization branches
-  release:
-    tag: rc
-  hotfix:
-    tag: rc
+    # Stabilization branches
+    release:
+      label: rc
+    hotfix:
+      label: rc
