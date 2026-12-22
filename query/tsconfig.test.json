@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "types": ["vitest/globals", "vitest-fetch-mock", "node"],
+    "jsx": "react-jsx"
+  },
+  "references": [{ "path": ".." }],
+  "include": [
+    "**/*.test.ts",
+    "typecheck/**/*.ts",
+    "test/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "typecheck/adapters-esm.ts"
+  ]
+}

@@ -3,3 +3,5 @@ docs/
 *.js
 *.d.ts
 *.tgz
+*.tsbuildinfo
+/query/dist/

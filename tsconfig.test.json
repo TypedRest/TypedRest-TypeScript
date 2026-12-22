@@ -1,12 +1,14 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "types": ["vitest/globals", "vitest-fetch-mock", "node"]
+    "types": ["vitest/globals", "vitest-fetch-mock", "node"],
+    "composite": false
   },
   "include": [
     "**/*.test.ts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "query"
   ]
 }

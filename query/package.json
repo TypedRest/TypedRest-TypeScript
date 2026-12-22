@@ -1,0 +1,113 @@
+{
+  "name": "@typedrest/tanstack-query",
+  "version": "0.0.1",
+  "author": "Bastian Eicher",
+  "license": "MIT",
+  "description": "Use TypedRest endpoints with TanStack Query in React, Solid, Vue, Svelte and Angular.",
+  "keywords": [
+    "REST",
+    "client",
+    "type-safe",
+    "tanstack",
+    "react-query"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TypedRest/TypedRest-TypeScript.git",
+    "directory": "query"
+  },
+  "homepage": "https://typedrest.net",
+  "main": "dist/cjs/index.js",
+  "types": "dist/cjs/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./react": {
+      "import": {
+        "types": "./dist/esm/react/index.d.ts",
+        "default": "./dist/esm/react/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/react/index.d.ts",
+        "default": "./dist/cjs/react/index.js"
+      }
+    },
+    "./package.json": "./package.json",
+    "./vue": {
+      "import": {
+        "types": "./dist/esm/vue/index.d.ts",
+        "default": "./dist/esm/vue/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/vue/index.d.ts",
+        "default": "./dist/cjs/vue/index.js"
+      }
+    },
+    "./solid": {
+      "import": {
+        "types": "./dist/esm/solid/index.d.ts",
+        "default": "./dist/esm/solid/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/solid/index.d.ts",
+        "default": "./dist/cjs/solid/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "dist/esm/package.json"
+  ],
+  "scripts": {
+    "build": "tsc && tsc -p tsconfig.esm.json && node mark-esm.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit && tsc -p tsconfig.adapters.json --noEmit"
+  },
+  "devDependencies": {
+    "@tanstack/query-core": "5.108.9",
+    "@tanstack/react-query": "5.108.9",
+    "@tanstack/solid-query": "5.108.9",
+    "@tanstack/svelte-query": "6.4.12",
+    "@tanstack/vue-query": "5.108.9",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "jsdom": "31.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "solid-js": "1.9.21",
+    "svelte": "5.63.0",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2",
+    "vitest-fetch-mock": "0.4.5",
+    "vue": "3.5.48"
+  },
+  "peerDependencies": {
+    "@tanstack/query-core": "^5.89.0",
+    "react": "^18 || ^19",
+    "solid-js": "^1.6.0",
+    "typedrest": "*",
+    "vue": "^3.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    }
+  }
+}

@@ -6,13 +6,15 @@
     "declaration": true,
     "esModuleInterop": true,
     "noUnusedLocals": true,
-    "strict": true
+    "strict": true,
+    "composite": true
   },
   "include": [
     "**/*.ts"
   ],
   "exclude": [
     "node_modules",
+    "query",
     "**/*.test.ts",
     "**/*.d.ts",
     "vitest.config.mts",

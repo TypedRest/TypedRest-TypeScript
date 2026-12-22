@@ -61,6 +61,15 @@ const note: Note = await smith.note.read();
 await smith.delete();
 ```
 
+## Use it with TanStack Query
+
+The companion package [`@typedrest/tanstack-query`](https://www.npmjs.com/package/@typedrest/tanstack-query) turns endpoints into [TanStack Query](https://tanstack.com/query) options for **React, Solid, Vue, Svelte and Angular**. Query keys follow the endpoint tree, so changing a contact refreshes the contact list too:
+
+```typescript
+const contact = useClient().contacts.get(id);
+const query = useQuery(readQuery(contact));  // data: Contact
+```
+
 ## AI coding agents
 
 If you use an AI coding agent, you can install the [`typedrest-client` skill](https://github.com/TypedRest/agent-skills) to teach it how to work with TypedRest.
