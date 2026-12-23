@@ -34,7 +34,7 @@ export class DefaultErrorHandler implements ErrorHandler {
 
         const errorType = DefaultErrorHandler.errorType(response.status);
         throw new errorType(
-            jsonBody?.message ?? jsonBody?.details ?? `HTTP ${response.status} ${response.statusText}`,
+            jsonBody?.message ?? jsonBody?.detail ?? jsonBody?.details ?? `HTTP ${response.status} ${response.statusText}`,
             response.status,
             jsonBody,
             retryAfter(response));
