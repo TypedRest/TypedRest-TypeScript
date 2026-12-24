@@ -123,13 +123,27 @@ test('create', async () => {
         async req => {
             expect(req.headers.get(HttpHeader.ContentType)).toBe('application/json');
             expect(await req.text()).toBe('{"id":0,"name":"test"}');
-            return { body: '{"id":5,"name":"test"}' };
+            return { body: '{"id":5,"name":"test"}', headers: { [HttpHeader.ContentLocation]: '/endpoint/5' } };
         }
     );
 
     const element = (await endpoint.create(new MockEntity(0, 'test')))!;
     expect(element!.response).toEqual(new MockEntity(5, 'test'));
     expect(element.uri).toEqual(new URL('http://localhost/endpoint/5'));
+});
+
+test('createOtherContent', async () => {
+    fetchMock.mockResponseOnce('{"id":5}', {
+        status: HttpStatusCode.Created,
+        headers: { [HttpHeader.Location]: '/endpoint/5', [HttpHeader.ETag]: '"1"' }
+    });
+    fetchMock.mockResponseOnce('');
+
+    const element = (await endpoint.create(new MockEntity(0, 'test')))!;
+    expect(element.response).toBeUndefined();
+    await element.delete();
+
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get(HttpHeader.IfMatch)).toBe('"1"');
 });
 
 test('createKeepsLinks', async () => {
@@ -171,7 +185,8 @@ test('createLocation', async () => {
             return {
                 body: '{"id":5,"name":"test"}',
                 headers: {
-                    [HttpHeader.Location]: '/endpoint/new'
+                    [HttpHeader.Location]: '/endpoint/new',
+                    [HttpHeader.ContentLocation]: '/endpoint/new'
                 }
             };
         }

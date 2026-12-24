@@ -22,9 +22,8 @@ export class ElementEndpoint<TEntity> extends ETagEndpointBase {
      * A cached copy of the entity as received from the server.
      */
     public get response(): TEntity | undefined {
-        return this.responseCache
-            ? this.serializer.deserialize<TEntity>(this.responseCache.content)
-            : undefined;
+        const content = this.responseCache?.content;
+        return content === undefined ? undefined : this.serializer.deserialize<TEntity>(content);
     }
 
     /**

@@ -81,7 +81,7 @@ export class ETagEndpointBase extends Endpoint implements CachingEndpoint {
         const finishedWrites = this.finishedWrites;
 
         const headers = new Headers();
-        if (cached?.eTag) headers.append(HttpHeader.IfNoneMatch, cached.eTag);
+        if (cached?.eTag && cached.content) headers.append(HttpHeader.IfNoneMatch, cached.eTag);
 
         const response = await this.httpClient.send(this.uri, HttpMethod.Get, signal, new Headers(headers));
         if (response.status === HttpStatusCode.NotModified && cached?.content) {
@@ -92,7 +92,7 @@ export class ETagEndpointBase extends Endpoint implements CachingEndpoint {
         await this.handle(response, HttpMethod.Get);
         const cache = await ResponseCache.from(response);
         this.storeResponseCache(cache, finishedWrites);
-        return cache.content;
+        return cache.content!;
     }
 
     /**
@@ -119,15 +119,7 @@ export class ETagEndpointBase extends Endpoint implements CachingEndpoint {
             const body = this.serializer.serialize(content);
             const response = await this.send(HttpMethod.Put, signal, headers, body);
 
-            const eTag = response.headers.get(HttpHeader.ETag);
-            if (eTag) {
-                // Cache the response body if there is one. Otherwise cache the request body, since the ETag in a PUT response describes the representation that was sent (RFC 9110, section 9.3.4).
-                const responseBody = await response.clone().text();
-                cache = responseBody
-                    ? new ResponseCache(responseBody, response.headers.get(HttpHeader.ContentType) ?? undefined, eTag)
-                    : new ResponseCache(body, contentType, eTag);
-            }
-
+            cache = await ResponseCache.fromPut(response.clone(), this.uri, body, contentType);
             return response;
         } finally {
             this.endWrite(finishedWrites, cache);

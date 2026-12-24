@@ -151,7 +151,7 @@ export class GenericCollectionEndpoint<TEntity, TElementEndpoint extends Element
             }
         }
 
-        (elementEndpoint as CachingEndpoint).responseCache = await ResponseCache.from(response);
+        (elementEndpoint as CachingEndpoint).responseCache = await ResponseCache.fromCreate(response, this.uri, elementEndpoint.uri);
         return elementEndpoint;
     }
 

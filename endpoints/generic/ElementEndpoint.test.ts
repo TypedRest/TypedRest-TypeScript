@@ -121,6 +121,7 @@ test('setCacheETagWithResult', async () => {
         {
             headers: {
                 [HttpHeader.ContentType]: 'application/json',
+                [HttpHeader.ContentLocation]: '/endpoint',
                 [HttpHeader.ETag]: '"456def"'
             }
         }
@@ -138,6 +139,21 @@ test('setCacheETagWithResult', async () => {
         }
     );
     await endpoint.delete();
+});
+
+test('setDoesNotCacheOtherContent', async () => {
+    fetchMock.mockResponseOnce('{"status":"ok"}', { headers: { [HttpHeader.ETag]: '"1"' } });
+    fetchMock.mockResponseOnce('{"status":"ok"}', { headers: { [HttpHeader.ETag]: '"2"', [HttpHeader.ContentLocation]: '/status' } });
+    fetchMock.mockResponseOnce('{"id":5,"name":"test"}');
+
+    await endpoint.set(new MockEntity(5, 'test'));
+    await endpoint.set(new MockEntity(5, 'test'));
+    expect(endpoint.response).toBeUndefined();
+    expect(await endpoint.read()).toEqual(new MockEntity(5, 'test'));
+
+    const requestHeader = (index: number, header: HttpHeader) => new Headers(fetchMock.mock.calls[index][1]?.headers).get(header);
+    expect(requestHeader(1, HttpHeader.IfMatch)).toBe('"1"');
+    expect(requestHeader(2, HttpHeader.IfNoneMatch)).toBeNull();
 });
 
 test('setNoETag', async () => {

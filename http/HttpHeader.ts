@@ -4,6 +4,7 @@ export enum HttpHeader {
     Accept = "Accept",
     Allow = "Allow",
     Location = "Location",
+    ContentLocation = "Content-Location",
     Link = "Link",
     ETag = "ETag",
     IfMatch = "If-Match",
