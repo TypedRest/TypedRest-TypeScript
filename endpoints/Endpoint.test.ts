@@ -1,5 +1,5 @@
 import { Endpoint, EntryEndpoint } from '.';
-import { HttpMethod, HttpHeader, HttpStatusCode } from '../http';
+import { FetchHttpClient, HttpClient, HttpMethod, HttpHeader, HttpStatusCode } from '../http';
 import { ActionEndpoint } from './rpc';
 import { ConflictError } from '../errors';
 
@@ -27,6 +27,20 @@ test('acceptHeader', async () => {
     );
 
     await endpoint.get();
+});
+
+test('authorizationHeaderForOtherOrigins', async () => {
+    fetchMock.mockResponse('{}');
+    const sentHeader = async (httpClient: HttpClient | undefined, uri: string) => {
+        const entryEndpoint = new EntryEndpoint('http://localhost/', undefined, undefined, undefined, httpClient);
+        entryEndpoint.httpClient.defaultHeaders.set(HttpHeader.Authorization, 'Bearer token');
+        await new CustomEndpoint(entryEndpoint, uri).get();
+        return new Headers(fetchMock.mock.lastCall![1]?.headers).get(HttpHeader.Authorization);
+    };
+
+    expect(await sentHeader(undefined, 'endpoint')).toBe('Bearer token');
+    expect(await sentHeader(undefined, 'http://example.com/endpoint')).toBeNull();
+    expect(await sentHeader(new FetchHttpClient(), 'http://example.com/endpoint')).toBe('Bearer token');
 });
 
 test('allowHeader', async () => {

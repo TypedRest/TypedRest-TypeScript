@@ -14,7 +14,7 @@ export class EntryEndpoint extends Endpoint {
      * @param serializer Controls the serialization of entities sent to and received from the server.<br>Defaults to {@link serializers!JsonSerializer} if undefined.
      * @param errorHandler Handles errors in HTTP responses.<br>Defaults to {@link errors!DefaultErrorHandler} if undefined.
      * @param linkExtractor Detects links in HTTP responses.<br>Defaults to {@link links!HeaderLinkExtractor} and {@link links!HalLinkExtractor} combined via {@link links!AggregateLinkExtractor} if undefined.
-     * @param httpClient The HTTP client used to communicate with the REST API.<br>Defaults to {@link http!FetchHttpClient} if undefined.
+     * @param httpClient The HTTP client used to communicate with the REST API.<br>Defaults to a {@link http!FetchHttpClient} that only sends credentials to the origin of `uri` if undefined.
      */
     constructor(
         uri: URL | string,
@@ -27,7 +27,7 @@ export class EntryEndpoint extends Endpoint {
             serializer ?? new JsonSerializer(),
             errorHandler ?? new DefaultErrorHandler(),
             linkExtractor ?? new AggregateLinkExtractor(new HeaderLinkExtractor(), new HalLinkExtractor()),
-            httpClient ?? new FetchHttpClient());
+            httpClient ?? new FetchHttpClient(new URL(uri).origin));
 
         for (const mediaType of this.serializer.supportedMediaTypes) {
             this.httpClient.defaultHeaders.append(HttpHeader.Accept, mediaType);
