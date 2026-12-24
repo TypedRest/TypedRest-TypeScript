@@ -100,6 +100,21 @@ test('getLinks', async () => {
     ]);
 });
 
+test('getLinksQuotedRel', async () => {
+    fetchMock.mockOnceIf('http://localhost/endpoint',
+        '{}',
+        {
+            headers: {
+                [HttpHeader.Link]: '<target1>; rel="child", <target2>; rel="next last"; title=Title'
+            }
+        });
+    await endpoint.get();
+
+    expect(endpoint.getLinks('child')).toEqual([{ uri: new URL('http://localhost/target1') }]);
+    for (const rel of ['next', 'last'])
+        expect(endpoint.getLinks(rel)).toEqual([{ uri: new URL('http://localhost/target2'), title: 'Title' }]);
+});
+
 test('getLinksEscaping', async () => {
     fetchMock.mockOnceIf('http://localhost/endpoint',
         '{}',

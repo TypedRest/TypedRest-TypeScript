@@ -12,11 +12,11 @@ export class HeaderLinkExtractor implements LinkExtractor {
     async getLinks(response: Response) {
         return response.headers.get(HttpHeader.Link)
             ?.match(/<[^>]*>\s*(\s*;\s*[^\(\)<>@,;:"\/\[\]\?={} \t]+=(([^\(\)<>@,;:"\/\[\]\?={} \t]+)|("[^"]*")))*(,|$)/g)
-            ?.map(value => this.parseLink(value))
+            ?.flatMap(value => this.parseLinks(value))
             ?? [];
     }
 
-    private parseLink(value: string) {
+    private parseLinks(value: string) {
         const split = this.split(value, ">");
         const href = split.left.substring(1);
         let rel: string | undefined;
@@ -26,19 +26,20 @@ export class HeaderLinkExtractor implements LinkExtractor {
         split.right.match(/[^\(\)<>@,;:"\/\[\]\?={} \t]+=(([^\(\)<>@,;:"\/\[\]\?={} \t]+)|("[^"]*"))/g)?.forEach(param => {
             const paramSplit = this.split(param, "=");
             if (paramSplit.left === "rel") {
-                rel = paramSplit.right;
+                rel = this.unquote(paramSplit.right);
             } else if (paramSplit.left === "title") {
-                title = paramSplit.right;
-                if (title.startsWith('"') && title.endsWith('"')) {
-                    title = title.substring(1, title.length - 1);
-                }
+                title = this.unquote(paramSplit.right);
             } else if (paramSplit.left === "templated" && paramSplit.right === "true") {
                 templated = true;
             }
         });
 
         if (!rel) throw new Error("The link header is lacking the mandatory 'rel' field.");
-        return new Link(rel, href, title, templated);
+        return rel.split(" ").filter(x => x).map(x => new Link(x, href, title, templated));
+    }
+
+    private unquote(value: string) {
+        return (value.startsWith('"') && value.endsWith('"')) ? value.substring(1, value.length - 1) : value;
     }
 
     private split(str: string, separator: string): { left: string, right: string } {
