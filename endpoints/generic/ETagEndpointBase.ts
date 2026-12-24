@@ -84,7 +84,10 @@ export class ETagEndpointBase extends Endpoint implements CachingEndpoint {
         if (cached?.eTag) headers.append(HttpHeader.IfNoneMatch, cached.eTag);
 
         const response = await this.httpClient.send(this.uri, HttpMethod.Get, signal, new Headers(headers));
-        if (response.status === HttpStatusCode.NotModified && cached?.content) return cached.content;
+        if (response.status === HttpStatusCode.NotModified && cached?.content) {
+            this.handleCapabilities(response);
+            return cached.content;
+        }
 
         await this.handle(response, HttpMethod.Get);
         const cache = await ResponseCache.from(response);

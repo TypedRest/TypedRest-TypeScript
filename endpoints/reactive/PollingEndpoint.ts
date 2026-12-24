@@ -1,7 +1,7 @@
 import { ElementEndpoint } from "../generic/ElementEndpoint";
 import { Endpoint } from "../Endpoint";
 import { delay } from "./Delay";
-import { HttpMethod, retryAfter } from "../../http";
+import { retryAfter } from "../../http";
 
 /**
  * Endpoint for a resource that can be polled for state changes.
@@ -27,8 +27,8 @@ export class PollingEndpoint<TEntity> extends ElementEndpoint<TEntity> {
     /**
      * @inheritDoc
      */
-    protected async handle(response: Response, method: HttpMethod) {
-        await super.handle(response, method);
+    protected handleCapabilities(response: Response) {
+        super.handleCapabilities(response);
         this.pollingInterval = retryAfter(response) ?? this.pollingInterval;
     }
 

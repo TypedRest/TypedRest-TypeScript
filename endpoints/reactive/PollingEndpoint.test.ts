@@ -1,6 +1,6 @@
 import { PollingEndpoint } from '.';
 import { EntryEndpoint } from '..';
-import { HttpHeader } from '../../http';
+import { HttpHeader, HttpStatusCode } from '../../http';
 
 class MockEntity {
     constructor(public id: number, public name: string) { }
@@ -33,6 +33,20 @@ test('stream', async () => {
         new MockEntity(3, 'test')
     ]);
     expect(endpoint.pollingInterval).toBe(42000);
+});
+
+test('retryAfterNotModified', async () => {
+    fetchMock.mockResponseOnce('{"id":1,"name":"test"}', { headers: { [HttpHeader.ETag]: '"1"' } });
+    fetchMock.mockImplementationOnce(async () => new Response(null, {
+        status: HttpStatusCode.NotModified,
+        headers: { [HttpHeader.RetryAfter]: '42', [HttpHeader.Allow]: 'GET' }
+    }));
+
+    await endpoint.read();
+    await endpoint.read();
+
+    expect(endpoint.pollingInterval).toBe(42000);
+    expect(endpoint.setAllowed).toBe(false);
 });
 
 test('streamSkipsUnchanged', async () => {
