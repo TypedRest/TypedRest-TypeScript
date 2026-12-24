@@ -1,6 +1,6 @@
 import { Endpoint } from "../Endpoint";
 import { delay } from "./Delay";
-import { HttpMethod, HttpHeader, HttpStatusCode, SseReader } from "../../http";
+import { HttpMethod, HttpHeader, HttpStatusCode, SseReader, retryAfter } from "../../http";
 
 const eventStreamMediaType = "text/event-stream";
 
@@ -41,10 +41,11 @@ export class SseStreamingEndpoint<TEntity> extends Endpoint {
      * @throws `Error`: The response is not a `text/event-stream`
      */
     async *stream(signal?: AbortSignal): AsyncIterableIterator<TEntity> {
-        const state = { lastEventId: undefined as string | undefined, reconnectionInterval: this.defaultReconnectionInterval };
+        const state = { lastEventId: undefined as string | undefined, reconnectionInterval: this.defaultReconnectionInterval, retryAfter: 0 };
 
         while (!signal?.aborted) {
             let reconnect: boolean;
+            state.retryAfter = 0;
             try {
                 reconnect = yield* this.consumeOnce(state, signal);
             } catch (err) {
@@ -57,7 +58,7 @@ export class SseStreamingEndpoint<TEntity> extends Endpoint {
             }
 
             if (!reconnect) return;
-            if (!await delay(state.reconnectionInterval, signal)) return;
+            if (!await delay(Math.max(state.reconnectionInterval, state.retryAfter), signal)) return;
         }
     }
 
@@ -68,11 +69,11 @@ export class SseStreamingEndpoint<TEntity> extends Endpoint {
 
     /**
      * Opens a connection and provides events until the stream ends.
-     * @param state Carries the last event id and the reconnection interval over to the next attempt.
+     * @param state Carries the last event id, the reconnection interval and the minimum wait over to the next attempt.
      * @param signal Used to close the connection.
      * @returns `true` if another connection attempt should be made; `false` if the stream has ended for good.
      */
-    private async *consumeOnce(state: { lastEventId?: string; reconnectionInterval: number; }, signal?: AbortSignal): AsyncGenerator<TEntity, boolean> {
+    private async *consumeOnce(state: { lastEventId?: string; reconnectionInterval: number; retryAfter: number; }, signal?: AbortSignal): AsyncGenerator<TEntity, boolean> {
         // NOTE: Abort the request when the consumer stops iterating, not just when the caller's signal fires.
         const controller = new AbortController();
         const onAbort = () => controller.abort();
@@ -85,7 +86,10 @@ export class SseStreamingEndpoint<TEntity> extends Endpoint {
 
             const response = await this.httpClient.send(this.uri, HttpMethod.Get, controller.signal, headers);
             if (response.status === HttpStatusCode.NoContent) return false;
-            if (this.autoReconnect && response.status >= 500) return true;
+            if (this.autoReconnect && response.status >= 500) {
+                state.retryAfter = retryAfter(response) ?? 0;
+                return true;
+            }
             await this.handle(response, HttpMethod.Get);
 
             const contentType = response.headers.get(HttpHeader.ContentType);

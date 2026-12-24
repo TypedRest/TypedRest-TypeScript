@@ -147,6 +147,20 @@ test('streamReconnectsOnServerError', async () => {
     expect(await collect(endpoint.stream())).toEqual([new MockEntity(5, 'test1')]);
 });
 
+test('streamHonorsRetryAfterWhileUnavailable', async () => {
+    endpoint.autoReconnect = true;
+    endpoint.defaultReconnectionInterval = 0;
+    fetchMock.mockResponseOnce('', { status: 503, headers: { [HttpHeader.RetryAfter]: '1' } });
+    fetchMock.mockResponseOnce('', { status: 503 });
+    mockNoContentOnce();
+
+    const start = Date.now();
+    expect(await collect(endpoint.stream())).toEqual([]);
+    const elapsed = Date.now() - start;
+    expect(elapsed).toBeGreaterThanOrEqual(990);
+    expect(elapsed).toBeLessThan(1900); // Only applies to a single attempt
+});
+
 test('streamHonorsRetryField', async () => {
     endpoint.autoReconnect = true;
     endpoint.defaultReconnectionInterval = 0;
