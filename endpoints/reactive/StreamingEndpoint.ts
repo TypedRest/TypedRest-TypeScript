@@ -1,5 +1,5 @@
 import { Endpoint } from "../Endpoint";
-import { HttpMethod, entityStream } from "../../http";
+import { HttpMethod, HttpHeader, entityStream } from "../../http";
 
 /**
  * Endpoint for a stream of `TEntity`s using a persistent HTTP connection.
@@ -32,7 +32,10 @@ export class StreamingEndpoint<TEntity> extends Endpoint {
         if (signal?.aborted) controller.abort();
 
         try {
-            const response = await this.send(HttpMethod.Get, controller.signal);
+            const response = await this.send(HttpMethod.Get, controller.signal, {
+                // Streams may use other media types, e.g. application/x-ndjson
+                [HttpHeader.Accept]: [...this.serializer.supportedMediaTypes, "*/*;q=0.1"].join(", ")
+            });
             yield* entityStream<TEntity>(response, this.serializer, this.separator);
         } catch (err) {
             // Aborting is a regular way of ending the stream, not an error

@@ -1,7 +1,7 @@
 import { StreamingEndpoint } from '.';
 import { EntryEndpoint } from '..';
 import { NotFoundError } from '../../errors';
-import { HttpStatusCode } from '../../http';
+import { HttpHeader, HttpStatusCode } from '../../http';
 
 class MockEntity {
     constructor(public id: number, public name: string) { }
@@ -12,6 +12,14 @@ let entryEndpoint: EntryEndpoint;
 beforeEach(() => {
     fetchMock.resetMocks();
     entryEndpoint = new EntryEndpoint('http://localhost/');
+});
+
+test('acceptHeader', async () => {
+    mockStream(['{"id":5,"name":"test1"}\n']);
+
+    for await (const _ of new StreamingEndpoint<MockEntity>(entryEndpoint, 'endpoint')) { }
+
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get(HttpHeader.Accept)).toBe('application/json, */*;q=0.1');
 });
 
 /**
