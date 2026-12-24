@@ -38,6 +38,7 @@ export class SseStreamingEndpoint<TEntity> extends Endpoint {
      * @throws {@link errors!AuthorizationError}: {@link http!HttpStatusCode.Forbidden}
      * @throws {@link errors!NotFoundError}: {@link http!HttpStatusCode.NotFound} or {@link http!HttpStatusCode.Gone}
      * @throws {@link errors!HttpError}: Other non-success status code
+     * @throws `Error`: The response is not a `text/event-stream`
      */
     async *stream(signal?: AbortSignal): AsyncIterableIterator<TEntity> {
         const state = { lastEventId: undefined as string | undefined, reconnectionInterval: this.defaultReconnectionInterval };
@@ -86,6 +87,10 @@ export class SseStreamingEndpoint<TEntity> extends Endpoint {
             if (response.status === HttpStatusCode.NoContent) return false;
             if (this.autoReconnect && response.status >= 500) return true;
             await this.handle(response, HttpMethod.Get);
+
+            const contentType = response.headers.get(HttpHeader.ContentType);
+            if (contentType?.split(";")[0].trim().toLowerCase() !== eventStreamMediaType)
+                throw new Error(`${this.uri} responded with ${contentType ?? "no content type"} instead of ${eventStreamMediaType}.`);
 
             const reader = new SseReader(response);
             try {

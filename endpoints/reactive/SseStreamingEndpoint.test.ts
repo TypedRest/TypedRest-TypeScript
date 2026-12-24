@@ -23,6 +23,10 @@ function sseEvent(data: string, type?: string, id?: string) {
         + `data: ${data}\n\n`;
 }
 
+function mockEventStreamOnce(body: string) {
+    fetchMock.mockResponseOnce(body, { headers: { [HttpHeader.ContentType]: 'text/event-stream; charset=utf-8' } });
+}
+
 /**
  * Mocks a response that ends the stream for good.<br>
  * NOTE: Needs a `null` body because a 204 response must not have one.
@@ -42,7 +46,7 @@ async function collect<T>(stream: AsyncIterable<T>) {
 }
 
 test('stream', async () => {
-    fetchMock.mockResponseOnce(
+    mockEventStreamOnce(
         sseEvent('{"id":5,"name":"test1"}')
         + sseEvent('{"id":6,"name":"test2"}')
         + sseEvent('{"id":7,"name":"test3"}'));
@@ -56,7 +60,7 @@ test('stream', async () => {
 });
 
 test('streamAsyncIterator', async () => {
-    fetchMock.mockResponseOnce(sseEvent('{"id":5,"name":"test1"}'));
+    mockEventStreamOnce(sseEvent('{"id":5,"name":"test1"}'));
 
     expect(await collect(endpoint)).toEqual([new MockEntity(5, 'test1')]);
 });
@@ -65,7 +69,7 @@ test('streamEventTypeFilter', async () => {
     endpoint = new SseStreamingEndpoint<MockEntity>(entryEndpoint, 'endpoint', 'update');
     endpoint.autoReconnect = false;
 
-    fetchMock.mockResponseOnce(
+    mockEventStreamOnce(
         sseEvent('{"id":1,"name":"skip"}', 'ignored')
         + sseEvent('{"id":5,"name":"test1"}', 'update')
         + sseEvent('{"id":99,"name":"default"}')
@@ -78,19 +82,19 @@ test('streamEventTypeFilter', async () => {
 });
 
 test('streamComments', async () => {
-    fetchMock.mockResponseOnce(': keep-alive\n\n' + sseEvent('{"id":5,"name":"test1"}'));
+    mockEventStreamOnce(': keep-alive\n\n' + sseEvent('{"id":5,"name":"test1"}'));
 
     expect(await collect(endpoint.stream())).toEqual([new MockEntity(5, 'test1')]);
 });
 
 test('streamMultiLineData', async () => {
-    fetchMock.mockResponseOnce('data: {"id":5,\ndata: "name":"test1"}\n\n');
+    mockEventStreamOnce('data: {"id":5,\ndata: "name":"test1"}\n\n');
 
     expect(await collect(endpoint.stream())).toEqual([new MockEntity(5, 'test1')]);
 });
 
 test('streamCarriageReturns', async () => {
-    fetchMock.mockResponseOnce('data: {"id":5,"name":"test1"}\r\n\r\ndata: {"id":6,"name":"test2"}\r\r');
+    mockEventStreamOnce('data: {"id":5,"name":"test1"}\r\n\r\ndata: {"id":6,"name":"test2"}\r\r');
 
     expect(await collect(endpoint.stream())).toEqual([
         new MockEntity(5, 'test1'),
@@ -107,6 +111,14 @@ test('streamError', async () => {
     await expect(collect(endpoint.stream())).rejects.toThrow(new ConflictError('my message', HttpStatusCode.Conflict, { message: 'my message' }));
 });
 
+test('streamOtherContentType', async () => {
+    endpoint.autoReconnect = true;
+    fetchMock.mockResponseOnce('<html>\n\n</html>', { headers: { [HttpHeader.ContentType]: 'text/html' } });
+
+    await expect(collect(endpoint.stream())).rejects.toThrow('text/event-stream');
+    expect(fetchMock.mock.calls.length).toBe(1);
+});
+
 test('streamNoContentCompletes', async () => {
     endpoint.autoReconnect = true;
     mockNoContentOnce();
@@ -117,7 +129,7 @@ test('streamNoContentCompletes', async () => {
 test('streamReconnectsWithLastEventId', async () => {
     endpoint.autoReconnect = true;
     endpoint.defaultReconnectionInterval = 0;
-    fetchMock.mockResponseOnce(sseEvent('{"id":5,"name":"test1"}', undefined, '42'));
+    mockEventStreamOnce(sseEvent('{"id":5,"name":"test1"}', undefined, '42'));
     mockNoContentOnce();
 
     expect(await collect(endpoint.stream())).toEqual([new MockEntity(5, 'test1')]);
@@ -129,7 +141,7 @@ test('streamReconnectsOnServerError', async () => {
     endpoint.autoReconnect = true;
     endpoint.defaultReconnectionInterval = 0;
     fetchMock.mockResponseOnce('', { status: 503 });
-    fetchMock.mockResponseOnce(sseEvent('{"id":5,"name":"test1"}'));
+    mockEventStreamOnce(sseEvent('{"id":5,"name":"test1"}'));
     mockNoContentOnce();
 
     expect(await collect(endpoint.stream())).toEqual([new MockEntity(5, 'test1')]);
@@ -138,7 +150,7 @@ test('streamReconnectsOnServerError', async () => {
 test('streamHonorsRetryField', async () => {
     endpoint.autoReconnect = true;
     endpoint.defaultReconnectionInterval = 0;
-    fetchMock.mockResponseOnce('retry: 42\n\n' + sseEvent('{"id":5,"name":"test1"}'));
+    mockEventStreamOnce('retry: 42\n\n' + sseEvent('{"id":5,"name":"test1"}'));
     mockNoContentOnce();
 
     const start = Date.now();
@@ -149,7 +161,7 @@ test('streamHonorsRetryField', async () => {
 test('streamAbort', async () => {
     endpoint.autoReconnect = true;
     endpoint.defaultReconnectionInterval = 0;
-    fetchMock.mockResponse(sseEvent('{"id":5,"name":"test1"}'));
+    fetchMock.mockResponse(sseEvent('{"id":5,"name":"test1"}'), { headers: { [HttpHeader.ContentType]: 'text/event-stream' } });
     const controller = new AbortController();
 
     const result: MockEntity[] = [];
