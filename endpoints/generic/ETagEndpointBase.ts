@@ -3,7 +3,7 @@ import { CachingEndpoint } from "../CachingEndpoint";
 import { HttpMethod, HttpHeader, HttpStatusCode, ResponseCache } from "../../http";
 
 /**
- * Base class for building endpoints that use ETags (entity tags) for caching and to avoid lost updates.
+ * Base class for building endpoints that use ETags (entity tags) and Last-Modified timestamps for caching and to avoid lost updates.
  */
 export class ETagEndpointBase extends Endpoint implements CachingEndpoint {
     /**
@@ -67,17 +67,18 @@ export class ETagEndpointBase extends Endpoint implements CachingEndpoint {
     }
 
     /**
-     * Returns the {@link http!HttpHeader.ETag} of {@link responseCache} for use in {@link http!HttpHeader.IfMatch}.
-     * @returns `undefined` if there is no cached ETag or if it is weak, since {@link http!HttpHeader.IfMatch} requires strong comparison (RFC 9110, section 13.1.1).
+     * Adds headers that make a request to modify the resource fail if it has changed since {@link responseCache}.
+     * Falls back to {@link http!HttpHeader.LastModified} if there is no cached ETag or if it is weak, since {@link http!HttpHeader.IfMatch} requires strong comparison (RFC 9110, section 13.1.1).
      */
-    private get eTagToMatch() {
-        const eTag = this.responseCache?.eTag;
-        return (eTag && !eTag.startsWith("W/")) ? eTag : undefined;
+    private addIfUnmodified(headers: Headers) {
+        const cached = this.responseCache;
+        if (cached?.eTag && !cached.eTag.startsWith("W/")) headers.append(HttpHeader.IfMatch, cached.eTag);
+        else if (cached?.lastModified) headers.append(HttpHeader.IfUnmodifiedSince, cached.lastModified);
     }
 
     /**
      * Performs an {@link http!HttpMethod.Get} request on the {@link uri} and caches the response if the server sends an {@link http!HttpHeader.ETag}.
-     * Sends {@link http!HttpHeader.IfNoneMatch} if there is already a cached ETag.
+     * Sends {@link http!HttpHeader.IfNoneMatch} if there is already a cached ETag, or else {@link http!HttpHeader.IfModifiedSince} if there is a cached {@link http!HttpHeader.LastModified}.
      * @param signal Used to cancel the request.
      * @throws {@link errors!BadRequestError}: {@link http!HttpStatusCode.BadRequest}
      * @throws {@link errors!AuthenticationError}: {@link http!HttpStatusCode.Unauthorized}
@@ -91,7 +92,10 @@ export class ETagEndpointBase extends Endpoint implements CachingEndpoint {
         const finishedWrites = this.finishedWrites;
 
         const headers = new Headers();
-        if (cached?.eTag && cached.content) headers.append(HttpHeader.IfNoneMatch, cached.eTag);
+        if (cached?.content) {
+            if (cached.eTag) headers.append(HttpHeader.IfNoneMatch, cached.eTag);
+            else if (cached.lastModified) headers.append(HttpHeader.IfModifiedSince, cached.lastModified);
+        }
 
         const response = await this.httpClient.send(this.uri, HttpMethod.Get, signal, new Headers(headers));
         if (response.status === HttpStatusCode.NotModified && cached?.content) {
@@ -100,13 +104,13 @@ export class ETagEndpointBase extends Endpoint implements CachingEndpoint {
         }
 
         await this.handle(response, HttpMethod.Get);
-        const cache = await ResponseCache.from(response);
-        this.storeResponseCache(cache, finishedWrites);
-        return cache.content!;
+        const content = await response.clone().text();
+        this.storeResponseCache(await ResponseCache.from(response), finishedWrites);
+        return content;
     }
 
     /**
-     * Performs an {@link http!HttpMethod.Put} request on the {@link uri}. Sets {@link http!HttpHeader.IfMatch} if there is a cached strong {@link http!HttpHeader.ETag} to detect lost updates.
+     * Performs an {@link http!HttpMethod.Put} request on the {@link uri}. Sets {@link http!HttpHeader.IfMatch} if there is a cached strong {@link http!HttpHeader.ETag}, or else {@link http!HttpHeader.IfUnmodifiedSince} if there is a cached {@link http!HttpHeader.LastModified}, to detect lost updates.
      * Caches the response if the server sends an {@link http!HttpHeader.ETag}, so later requests can be conditional without reading the resource again.
      * If the request fails, the previously cached response is kept, so trying again without reading the resource first can still detect lost updates.
      * @param signal Used to cancel the request.
@@ -121,8 +125,7 @@ export class ETagEndpointBase extends Endpoint implements CachingEndpoint {
         const contentType = this.serializer.supportedMediaTypes[0];
         const headers = new Headers();
         headers.append(HttpHeader.ContentType, contentType)
-        const eTagToMatch = this.eTagToMatch;
-        if (eTagToMatch) headers.append(HttpHeader.IfMatch, eTagToMatch);
+        this.addIfUnmodified(headers);
 
         const body = this.serializer.serialize(content);
 
@@ -141,7 +144,7 @@ export class ETagEndpointBase extends Endpoint implements CachingEndpoint {
     }
 
     /**
-     * Performs an {@link http!HttpMethod.Delete} request on the {@link uri}. Sets {@link http!HttpHeader.IfMatch} if there is a cached strong {@link http!HttpHeader.ETag} to detect lost updates.
+     * Performs an {@link http!HttpMethod.Delete} request on the {@link uri}. Sets {@link http!HttpHeader.IfMatch} if there is a cached strong {@link http!HttpHeader.ETag}, or else {@link http!HttpHeader.IfUnmodifiedSince} if there is a cached {@link http!HttpHeader.LastModified}, to detect lost updates.
      * If the request fails, the cached response is kept, so trying again without reading the resource first can still detect lost updates.
      * @param signal Used to cancel the request.
      * @throws {@link errors!ConcurrencyError}: The entity has changed since it was last retrieved with {@link getContent}. Your changes were rejected to prevent a lost update.
@@ -153,8 +156,7 @@ export class ETagEndpointBase extends Endpoint implements CachingEndpoint {
      */
     protected async deleteContent(signal?: AbortSignal): Promise<Response> {
         const headers = new Headers();
-        const eTagToMatch = this.eTagToMatch;
-        if (eTagToMatch) headers.append(HttpHeader.IfMatch, eTagToMatch);
+        this.addIfUnmodified(headers);
 
         return this.trackWrite(() => this.send(HttpMethod.Delete, signal, headers));
     }

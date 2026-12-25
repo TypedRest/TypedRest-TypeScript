@@ -429,6 +429,151 @@ test('deleteAfterFailedDelete', async () => {
     expect(await failedRequestIfMatch(() => endpoint.delete(), HttpStatusCode.PreconditionFailed)).toBe('"v1"');
 });
 
+const lastModified = 'Wed, 21 Oct 2015 00:00:00 GMT';
+
+/**
+ * Reads the entity with a `Last-Modified` header and optionally an ETag.
+ */
+async function readLastModified(eTag?: string) {
+    fetchMock.mockOnceIf(
+        'http://localhost/endpoint',
+        '{"id":5,"name":"test"}',
+        {
+            headers: {
+                [HttpHeader.ContentType]: 'application/json',
+                [HttpHeader.LastModified]: lastModified,
+                ...(eTag ? { [HttpHeader.ETag]: eTag } : {})
+            }
+        }
+    );
+    await endpoint.read();
+}
+
+const conditionalHeaders = [HttpHeader.IfMatch, HttpHeader.IfNoneMatch, HttpHeader.IfModifiedSince, HttpHeader.IfUnmodifiedSince];
+
+/**
+ * Sends a request and returns its conditional headers.
+ */
+async function getConditions(request: () => Promise<unknown>, status: number) {
+    const conditions: Record<string, string> = {};
+    fetchMock.mockOnceIf(
+        'http://localhost/endpoint',
+        async req => {
+            for (const header of conditionalHeaders) {
+                const value = req.headers.get(header);
+                if (value) conditions[header] = value;
+            }
+            return { status };
+        }
+    );
+    await request();
+    return conditions;
+}
+
+test('readCacheLastModified', async () => {
+    await readLastModified();
+
+    let result: MockEntity | undefined;
+    expect(await getConditions(async () => { result = await endpoint.read(); }, HttpStatusCode.NotModified))
+        .toEqual({ [HttpHeader.IfModifiedSince]: lastModified });
+    expect(result).toEqual(new MockEntity(5, 'test'));
+});
+
+test('setLastModified', async () => {
+    await readLastModified();
+    expect(await getConditions(() => endpoint.set(changed), HttpStatusCode.NoContent))
+        .toEqual({ [HttpHeader.IfUnmodifiedSince]: lastModified });
+});
+
+test('deleteLastModified', async () => {
+    await readLastModified();
+    expect(await getConditions(() => endpoint.delete(), HttpStatusCode.NoContent))
+        .toEqual({ [HttpHeader.IfUnmodifiedSince]: lastModified });
+});
+
+test('setLastModifiedAfterFailedSet', async () => {
+    await readLastModified();
+    for (let i = 0; i < 2; i++) {
+        expect(await getConditions(() => expect(endpoint.set(changed)).rejects.toThrow(ConcurrencyError), HttpStatusCode.PreconditionFailed))
+            .toEqual({ [HttpHeader.IfUnmodifiedSince]: lastModified });
+    }
+});
+
+test('strongETagTakesPrecedenceOverLastModified', async () => {
+    await readLastModified('"v1"');
+    expect(await getConditions(() => endpoint.read(), HttpStatusCode.NotModified)).toEqual({ [HttpHeader.IfNoneMatch]: '"v1"' });
+    expect(await getConditions(() => endpoint.set(changed), HttpStatusCode.NoContent)).toEqual({ [HttpHeader.IfMatch]: '"v1"' });
+});
+
+test('weakETagWithLastModified', async () => {
+    await readLastModified('W/"v1"');
+    expect(await getConditions(() => endpoint.read(), HttpStatusCode.NotModified)).toEqual({ [HttpHeader.IfNoneMatch]: 'W/"v1"' });
+
+    // If-Match uses strong comparison, so a weak ETag would never match
+    fetchMock.mockOnceIf(
+        req => req.method === HttpMethod.Put && !req.headers.has(HttpHeader.IfMatch) && req.headers.get(HttpHeader.IfUnmodifiedSince) === lastModified,
+        async () => ({ status: HttpStatusCode.NoContent, headers: { [HttpHeader.ETag]: 'W/"v2"', [HttpHeader.LastModified]: lastModified } })
+    );
+    await endpoint.set(changed);
+
+    // Also applies to the version returned by a write
+    expect(await getConditions(() => endpoint.delete(), HttpStatusCode.NoContent)).toEqual({ [HttpHeader.IfUnmodifiedSince]: lastModified });
+});
+
+test('noStore', async () => {
+    const noStore = (eTag: string) => ({ [HttpHeader.ETag]: eTag, [HttpHeader.LastModified]: lastModified, [HttpHeader.CacheControl]: 'private, No-Store' });
+
+    for (const eTag of ['"1"', '"2"']) {
+        fetchMock.mockOnceIf(
+            req => req.method === HttpMethod.Get && conditionalHeaders.every(header => !req.headers.has(header)),
+            '{"id":5,"name":"test"}',
+            { headers: noStore(eTag) }
+        );
+        expect(await endpoint.read()).toEqual(new MockEntity(5, 'test'));
+        expect(endpoint.response).toBeUndefined();
+    }
+
+    // Lost updates are still prevented
+    fetchMock.mockOnceIf(
+        req => req.method === HttpMethod.Put && req.headers.get(HttpHeader.IfMatch) === '"2"',
+        async () => ({ status: HttpStatusCode.NoContent, headers: noStore('"3"') })
+    );
+    await endpoint.set(changed);
+    expect(endpoint.response).toBeUndefined();
+    expect(await getConditions(() => endpoint.delete(), HttpStatusCode.NoContent)).toEqual({ [HttpHeader.IfMatch]: '"3"' });
+});
+
+test('noStoreLastModified', async () => {
+    fetchMock.mockResponseOnce('{"id":5,"name":"test"}', { headers: { [HttpHeader.LastModified]: lastModified, [HttpHeader.CacheControl]: 'no-store' } });
+    await endpoint.read();
+    expect(await getConditions(() => endpoint.set(changed), HttpStatusCode.NoContent)).toEqual({ [HttpHeader.IfUnmodifiedSince]: lastModified });
+});
+
+test('noStoreSetResult', async () => {
+    fetchMock.mockResponseOnce('{"id":5,"name":"testXXX"}', {
+        headers: { [HttpHeader.ETag]: '"1"', [HttpHeader.ContentLocation]: '/endpoint', [HttpHeader.CacheControl]: 'no-store' }
+    });
+    expect(await endpoint.set(changed)).toEqual(new MockEntity(5, 'testXXX'));
+    expect(endpoint.response).toBeUndefined();
+});
+
+test('noCacheKeepsContent', async () => {
+    fetchMock.mockResponseOnce('{"id":5,"name":"test"}', { headers: { [HttpHeader.ETag]: '"1"', [HttpHeader.CacheControl]: 'no-cache' } });
+    await endpoint.read();
+    expect(await getConditions(() => endpoint.read(), HttpStatusCode.NotModified)).toEqual({ [HttpHeader.IfNoneMatch]: '"1"' });
+});
+
+test('lastModifiedIgnoredForCrossOriginResponses', async () => {
+    fetchMock.mockImplementationOnce(async () => {
+        const response = new Response('{"id":5,"name":"test"}', { headers: { [HttpHeader.LastModified]: lastModified } });
+        // As reported by browsers. They always expose Last-Modified, but reject conditional requests unless the server allows their headers.
+        return Object.defineProperty(response, 'type', { value: 'cors' });
+    });
+    await endpoint.read();
+
+    expect(await getConditions(() => endpoint.set(changed), HttpStatusCode.NoContent)).toEqual({});
+});
+
 test('setWeakETag', async () => {
     fetchMock.mockOnceIf(
         'http://localhost/endpoint',

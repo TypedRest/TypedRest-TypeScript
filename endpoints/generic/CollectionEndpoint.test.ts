@@ -147,6 +147,35 @@ test('createOtherContent', async () => {
     expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get(HttpHeader.IfMatch)).toBe('"1"');
 });
 
+test('createNoStore', async () => {
+    fetchMock.mockResponseOnce('{"id":5,"name":"test"}', {
+        status: HttpStatusCode.Created,
+        headers: { [HttpHeader.Location]: '/endpoint/5', [HttpHeader.ContentLocation]: '/endpoint/5', [HttpHeader.ETag]: '"1"', [HttpHeader.CacheControl]: 'no-store' }
+    });
+    fetchMock.mockResponseOnce('');
+
+    const element = (await endpoint.create(new MockEntity(0, 'test')))!;
+    expect(element.response).toBeUndefined();
+    await element.delete();
+
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get(HttpHeader.IfMatch)).toBe('"1"');
+});
+
+test('createLastModified', async () => {
+    const lastModified = 'Wed, 21 Oct 2015 00:00:00 GMT';
+    fetchMock.mockResponseOnce('{"id":5}', {
+        status: HttpStatusCode.Created,
+        headers: { [HttpHeader.Location]: '/endpoint/5', [HttpHeader.LastModified]: lastModified }
+    });
+    fetchMock.mockResponseOnce('');
+
+    const element = (await endpoint.create(new MockEntity(0, 'test')))!;
+    expect(element.response).toBeUndefined();
+    await element.delete();
+
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get(HttpHeader.IfUnmodifiedSince)).toBe(lastModified);
+});
+
 test('createKeepsLinks', async () => {
     fetchMock.mockOnceIf(
         req => req.method === HttpMethod.Get && req.url === 'http://localhost/endpoint',
