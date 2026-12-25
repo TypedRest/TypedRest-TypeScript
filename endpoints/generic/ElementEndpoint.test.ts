@@ -1,7 +1,7 @@
 import { ElementEndpoint } from '.';
 import { EntryEndpoint } from '..';
 import { HttpStatusCode, HttpMethod, HttpHeader } from '../../http';
-import { ConcurrencyError } from '../../errors';
+import { ConcurrencyError, HttpError } from '../../errors';
 
 class MockEntity {
     constructor(public id: number, public name: string) { }
@@ -240,7 +240,7 @@ async function startDelayedRead(response: { body?: string; status?: number; head
 /**
  * Checks which ETag the next write sends to detect lost updates.
  */
-async function expectNextSetIfMatch(eTag: string) {
+async function expectNextSetIfMatch(eTag: string | null) {
     fetchMock.mockOnceIf(
         req => req.method === HttpMethod.Put && req.url === 'http://localhost/endpoint',
         async req => {
@@ -282,6 +282,151 @@ test('readOutdatedDuringSet', async () => {
     // The response is returned, but does not replace the version from the newer write
     expect(await read).toEqual(new MockEntity(5, 'outdated'));
     await expectNextSetIfMatch('"v2"');
+});
+
+/**
+ * Reads the entity with ETag `"v1"`.
+ */
+async function readV1() {
+    fetchMock.mockOnceIf(
+        'http://localhost/endpoint',
+        '{"id":5,"name":"test"}',
+        { headers: { [HttpHeader.ContentType]: 'application/json', [HttpHeader.ETag]: '"v1"' } }
+    );
+    await endpoint.read();
+}
+
+/**
+ * Sends a request that the server rejects and returns the `If-Match` header that was sent.
+ */
+async function failedRequestIfMatch(request: () => Promise<unknown>, status: number) {
+    let ifMatch: string | null | undefined;
+    fetchMock.mockOnceIf(
+        'http://localhost/endpoint',
+        async req => {
+            ifMatch = req.headers.get(HttpHeader.IfMatch);
+            return { status };
+        }
+    );
+    await expect(request()).rejects.toThrow(HttpError);
+    return ifMatch;
+}
+
+const changed = new MockEntity(5, 'changed');
+
+test.each([503, HttpStatusCode.Conflict, HttpStatusCode.PreconditionFailed])('setAfterFailedSet %i', async status => {
+    await readV1();
+
+    expect(await failedRequestIfMatch(() => endpoint.set(changed), status)).toBe('"v1"');
+    expect(await failedRequestIfMatch(() => endpoint.set(changed), status)).toBe('"v1"');
+
+    await expectNextSetIfMatch('"v1"');
+    await expectNextSetIfMatch(null); // A successful write without a new ETag discards the old one
+});
+
+test('setAfterNetworkError', async () => {
+    await readV1();
+
+    fetchMock.mockRejectOnce(new Error('Connection dropped'));
+    await expect(endpoint.set(changed)).rejects.toThrow('Connection dropped');
+
+    await expectNextSetIfMatch('"v1"');
+});
+
+test('setAfterAbort', async () => {
+    await readV1();
+
+    fetchMock.mockOnceIf(req => req.method === HttpMethod.Put, '');
+    const controller = new AbortController();
+    controller.abort();
+    await expect(endpoint.set(changed, controller.signal)).rejects.toThrow(/abort/i);
+
+    expect(endpoint.responseCache?.eTag).toBe('"v1"');
+});
+
+test('serializationErrorKeepsCache', async () => {
+    await readV1();
+
+    const circular: any = { id: 5 };
+    circular.name = circular;
+    await expect(endpoint.set(circular)).rejects.toThrow(TypeError);
+
+    expect(endpoint.response).toEqual(new MockEntity(5, 'test'));
+    await expectNextSetIfMatch('"v1"');
+});
+
+test('readAfterFailedSet', async () => {
+    await readV1();
+    await failedRequestIfMatch(() => endpoint.set(changed), HttpStatusCode.PreconditionFailed);
+    expect(endpoint.response).toEqual(new MockEntity(5, 'test'));
+
+    const isConditionalRead = (req: Request) => req.method === HttpMethod.Get && req.headers.get(HttpHeader.IfNoneMatch) === '"v1"';
+    fetchMock.mockOnceIf(isConditionalRead, async () => ({ status: HttpStatusCode.NotModified }));
+    expect(await endpoint.read()).toEqual(new MockEntity(5, 'test'));
+
+    fetchMock.mockOnceIf(
+        isConditionalRead,
+        '{"id":5,"name":"other"}',
+        { headers: { [HttpHeader.ContentType]: 'application/json', [HttpHeader.ETag]: '"v2"' } }
+    );
+    expect(await endpoint.read()).toEqual(new MockEntity(5, 'other'));
+    await expectNextSetIfMatch('"v2"');
+});
+
+test.each([
+    { otherStatus: 503, expectedIfMatch: '"v1"' },
+    { otherStatus: HttpStatusCode.NoContent, expectedIfMatch: null }
+])('setAfterOverlappingSets $otherStatus', async ({ otherStatus, expectedIfMatch }) => {
+    await readV1();
+
+    const ifMatches: (string | null)[] = [];
+    let release: (() => void) | undefined;
+    fetchMock.mockOnceIf(
+        req => req.method === HttpMethod.Put,
+        req => new Promise(resolve => {
+            ifMatches.push(req.headers.get(HttpHeader.IfMatch));
+            release = () => resolve({ status: HttpStatusCode.PreconditionFailed });
+        })
+    );
+    const failedSet = endpoint.set(changed);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    expect(endpoint.response).toEqual(new MockEntity(5, 'test')); // The cache is only replaced once a write has succeeded
+
+    fetchMock.mockOnceIf(
+        req => req.method === HttpMethod.Put,
+        async req => {
+            ifMatches.push(req.headers.get(HttpHeader.IfMatch));
+            return { status: otherStatus, headers: { [HttpHeader.ETag]: '"v2"' } };
+        }
+    );
+    const otherSet = endpoint.set(changed);
+    if (otherStatus === HttpStatusCode.NoContent) await otherSet;
+    else await expect(otherSet).rejects.toThrow(HttpError);
+
+    release!();
+    await expect(failedSet).rejects.toThrow(ConcurrencyError);
+
+    expect(ifMatches).toEqual(['"v1"', '"v1"']);
+    await expectNextSetIfMatch(expectedIfMatch);
+});
+
+test('setAfterFailedMerge', async () => {
+    await readV1();
+    await failedRequestIfMatch(() => endpoint.merge(changed), 503);
+    await expectNextSetIfMatch('"v1"');
+});
+
+test('setAfterMerge', async () => {
+    await readV1();
+    fetchMock.mockOnceIf(req => req.method === HttpMethod.Patch, async () => ({ status: HttpStatusCode.NoContent }));
+    await endpoint.merge(changed);
+    await expectNextSetIfMatch(null);
+});
+
+test('deleteAfterFailedDelete', async () => {
+    await readV1();
+    expect(await failedRequestIfMatch(() => endpoint.delete(), HttpStatusCode.PreconditionFailed)).toBe('"v1"');
+    expect(await failedRequestIfMatch(() => endpoint.delete(), HttpStatusCode.PreconditionFailed)).toBe('"v1"');
 });
 
 test('setWeakETag', async () => {

@@ -25,15 +25,20 @@ export class ETagEndpointBase extends Endpoint implements CachingEndpoint {
     private finishedWrites = 0;
 
     private startWrite() {
-        this.responseCache = undefined;
         this.writesInProgress++;
         return this.finishedWrites;
     }
 
-    private endWrite(finishedWrites: number, cache?: ResponseCache) {
+    private endWrite(finishedWrites: number, succeeded: boolean, cache?: ResponseCache) {
         this.writesInProgress--;
-        if (cache && this.writesInProgress === 0 && this.finishedWrites === finishedWrites)
-            this.responseCache = cache;
+
+        // Keep the cache if the write failed, so trying again does not silently overwrite changes made by others
+        if (succeeded) {
+            // The order in which the server applied overlapping writes is unknown
+            const overlapped = this.writesInProgress !== 0 || this.finishedWrites !== finishedWrites;
+            this.responseCache = overlapped ? undefined : cache;
+        }
+
         this.finishedWrites++;
     }
 
@@ -43,16 +48,21 @@ export class ETagEndpointBase extends Endpoint implements CachingEndpoint {
     }
 
     /**
-     * Sends a request that modifies the resource and discards {@link responseCache}.
-     * @param request Sends the request.
+     * Sends a request that modifies the resource and discards {@link responseCache} if it succeeds.
+     * If the request fails, {@link responseCache} is kept, so later requests can still detect lost updates.
+     * @param request Sends the request. Has failed if it rejects or resolves to a `Response` with a non-success status code.
      * @returns The result of `request`.
      */
     protected async trackWrite<T>(request: () => Promise<T>): Promise<T> {
         const finishedWrites = this.startWrite();
+        let succeeded = false;
         try {
-            return await request();
+            const result = await request();
+            // NOTE: Custom HTTP clients may return their own implementation of Response, so instanceof is not reliable.
+            succeeded = (result as { ok?: boolean; } | undefined)?.ok !== false;
+            return result;
         } finally {
-            this.endWrite(finishedWrites);
+            this.endWrite(finishedWrites, succeeded);
         }
     }
 
@@ -98,6 +108,7 @@ export class ETagEndpointBase extends Endpoint implements CachingEndpoint {
     /**
      * Performs an {@link http!HttpMethod.Put} request on the {@link uri}. Sets {@link http!HttpHeader.IfMatch} if there is a cached strong {@link http!HttpHeader.ETag} to detect lost updates.
      * Caches the response if the server sends an {@link http!HttpHeader.ETag}, so later requests can be conditional without reading the resource again.
+     * If the request fails, the previously cached response is kept, so trying again without reading the resource first can still detect lost updates.
      * @param signal Used to cancel the request.
      * @throws {@link errors!ConcurrencyError}: The entity has changed since it was last retrieved with {@link getContent}. Your changes were rejected to prevent a lost update.
      * @throws {@link errors!BadRequestError}: {@link http!HttpStatusCode.BadRequest}
@@ -113,21 +124,25 @@ export class ETagEndpointBase extends Endpoint implements CachingEndpoint {
         const eTagToMatch = this.eTagToMatch;
         if (eTagToMatch) headers.append(HttpHeader.IfMatch, eTagToMatch);
 
+        const body = this.serializer.serialize(content);
+
         const finishedWrites = this.startWrite();
+        let succeeded = false;
         let cache: ResponseCache | undefined;
         try {
-            const body = this.serializer.serialize(content);
             const response = await this.send(HttpMethod.Put, signal, headers, body);
+            succeeded = response.ok;
 
             cache = await ResponseCache.fromPut(response.clone(), this.uri, body, contentType);
             return response;
         } finally {
-            this.endWrite(finishedWrites, cache);
+            this.endWrite(finishedWrites, succeeded, cache);
         }
     }
 
     /**
      * Performs an {@link http!HttpMethod.Delete} request on the {@link uri}. Sets {@link http!HttpHeader.IfMatch} if there is a cached strong {@link http!HttpHeader.ETag} to detect lost updates.
+     * If the request fails, the cached response is kept, so trying again without reading the resource first can still detect lost updates.
      * @param signal Used to cancel the request.
      * @throws {@link errors!ConcurrencyError}: The entity has changed since it was last retrieved with {@link getContent}. Your changes were rejected to prevent a lost update.
      * @throws {@link errors!BadRequestError}: {@link http!HttpStatusCode.BadRequest}

@@ -1,6 +1,7 @@
 import { CollectionEndpoint } from '.';
 import { EntryEndpoint } from '..';
 import { HttpHeader, HttpStatusCode, HttpMethod } from '../../http';
+import { ConcurrencyError } from '../../errors';
 
 class MockEntity {
     constructor(public id: number, public name: string) { }
@@ -255,6 +256,23 @@ test('setAllETag', async () => {
         }
     );
     await endpoint.setAll(result);
+});
+
+test('setAllAfterFailedSetAll', async () => {
+    fetchMock.mockOnceIf(
+        'http://localhost/endpoint',
+        '[{"id":5,"name":"test1"}]',
+        { headers: { [HttpHeader.ETag]: '"v1"' } }
+    );
+    const result = await endpoint.readAll();
+
+    for (let i = 0; i < 2; i++) {
+        fetchMock.mockOnceIf(
+            req => req.method === HttpMethod.Put && req.headers.get(HttpHeader.IfMatch) === '"v1"',
+            async () => ({ status: HttpStatusCode.PreconditionFailed })
+        );
+        await expect(endpoint.setAll(result)).rejects.toThrow(ConcurrencyError);
+    }
 });
 
 test('setAllAbort', async () => {
